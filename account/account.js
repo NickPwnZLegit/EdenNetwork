@@ -1,8 +1,20 @@
+import {showNetworkAgreement} from "../agreement/renewal.mjs";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,signOut,setPersistence,browserLocalPersistence} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
 import {getFirestore,doc,getDoc} from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
 const $=id=>document.getElementById(id);
 let auth=null,db=null,registryEnabled=false,mode="signin";
+let agreementCleanup=null,agreementUid=null;
+function clearRenewal(){if(agreementCleanup)agreementCleanup();agreementCleanup=null;agreementUid=null;$("agreement-renewal").hidden=true;}
+function showRenewal(user){
+ if(!user||!db)return clearRenewal();
+ $("agreement-renewal").hidden=false;
+ if(agreementUid===user.uid)return;
+ clearRenewal();$("agreement-renewal").hidden=false;agreementUid=user.uid;
+ agreementCleanup=showNetworkAgreement({container:$("network-agreement-renewal"),db,user,onAccepted:async()=>{
+   if(auth?.currentUser?.uid===user.uid)await loadAgreement(user);
+ }});
+}
 const AGREEMENT_VERSIONS=new Set(["v16-2026.08.27.1","ecosystem-2026.11.18.1"]);
 function status(m){$("status").textContent=m;}
 function screen(user){$("logged-out").hidden=Boolean(user);$("logged-in").hidden=!user;}
@@ -27,10 +39,11 @@ async function loadAgreement(user){
   const current=a?.accepted===true&&AGREEMENT_VERSIONS.has(a.agreementVersion)&&
    expires instanceof Date&&expires.getTime()>Date.now();
   node.textContent=current
-   ?"Community agreement is current. Access permissions remain enforced by the network."
-   :"Your 30-day community agreement is missing, expired or requires renewal. Renew it through your existing Light of Hope account before protected participation.";
+   ?"Community agreement is current across Light of Hope, EdenNetwork and PwnZ. Your account remains signed in."
+   :"Your shared 30-day agreement is missing, expired or requires renewal. Review and accept it below to restore network participation.";
+  if(current)clearRenewal();else showRenewal(user);
  }catch{
-  node.textContent="Agreement verification is unavailable. Protected actions remain locked until it can be checked.";
+  node.textContent="Agreement verification is unavailable. Protected actions remain locked; retry on the same account.";showRenewal(user);
  }
 }
 async function loadOwner(user){
@@ -101,7 +114,7 @@ $("logout").addEventListener("click",()=>auth&&signOut(auth));
   onAuthStateChanged(auth,async user=>{
    screen(user);
    if(user){status("Account authenticated on this site.");await Promise.all([loadOwner(user),loadAgreement(user)]);}
-   else{$("agreement-status").textContent="";status("Choose existing sign-in or create Eden RealID.");}
+   else{$("agreement-status").textContent="";clearRenewal();status("Choose existing sign-in or create Eden RealID.");}
   });
  }catch{status("Eden account service is unavailable. Production accounts were not modified.");}
 })();
